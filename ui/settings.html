@@ -148,7 +148,7 @@ function gambleCard() {
   const input = h('input', { type: 'range', min: 0.5, max: 25, step: 0.5, style: { flex: 1 }, 'aria-label': 'Chance',
     oninput: (e) => set({ gamble_chance: Math.round(e.target.value * 10) / 1000 }) });
   const head = h('div', { class: 'gamble-head' }, h('span', { class: 'dice' }, '🎲'),
-    tog('gamble', 'Gamble mode', 'Keys stay silent. Every press is a roll of the dice.'));
+    tog('gamble', 'Gamble mode', 'Keys stay silent. Each press has a small chance of making a sound.'));
   const body = h('div', { class: 'collapse' }, h('div', {},
     h('div', { class: 'line', style: { paddingTop: '14px' } }, h('div', { class: 'title', style: { width: '64px' } }, 'Chance'), input, pct), odds));
   clanker.on(() => {
@@ -183,7 +183,7 @@ function notchPreview() {
     if (!el.isConnected) return clearInterval(timer);
     t++;
     const s = S(), typing = t % 40 < 26;
-    const wide = s.notch === 'always' || (s.notch === 'typing' && typing);
+    const wide = s.notch === 'always' ? !!clanker.state.playing : s.notch === 'typing' && typing;
     pn.classList.toggle('wide', wide);
     const p = clanker.state.profiles.find((x) => x.id === s.profile);
     pn.style.setProperty('--c', p ? p.color : '#f4e3c3');
@@ -193,8 +193,8 @@ function notchPreview() {
     } else {
       right.textContent = s.notch_wpm ? `${typing ? 70 + (t % 9) * 2 : 0} wpm` : '';
     }
-    cap.textContent = s.notch === 'off' ? 'Off: the notch stays as it is.'
-      : s.notch === 'always' ? 'Always on: it stays open while Clanker plays.'
+    cap.textContent = s.notch === 'off' ? 'Off: the notch stays as it is, apart from notes.'
+      : s.notch === 'always' ? (clanker.state.playing ? 'Always: it stays out while Clanker plays.' : 'Always: it tucks away while Clanker is quiet.')
       : typing ? 'While typing: it opens as you type…' : '…and settles back when you stop.';
   }, 120);
   return el;
@@ -231,7 +231,7 @@ const PAGES = {
       tog('repeat', 'Sound while a key repeats', 'Off by default, so holding Delete stays quiet.')),
     h('div', { class: 'card' },
       tog('keys', 'Key sounds', 'Every key on the keyboard.'),
-      tog('mouse', 'Mouse clicks', 'Left, right and middle, down and up.')),
+      tog('mouse', 'Mouse clicks', 'A click sound for every mouse or trackpad click, in any app.')),
     h('div', { class: 'card' }, h('h2', {}, 'Ambience'),
       h('p', { class: 'note', style: { marginTop: 0 } }, 'Four seamless loops with their own volume.'),
       seg([[null, 'None'], ['rain', 'Rain'], ['ocean', 'Ocean'], ['fireplace', 'Fireplace'], ['brown', 'Brown noise']], () => S().ambience, (v) => set({ ambience: v })),
@@ -252,13 +252,13 @@ const PAGES = {
   }],
   haptics: ['Haptics', 'hand', () => [
     h('div', { class: 'card' },
-      tog('haptic_clicks', 'Mouse and trackpad clicks', 'Adds a tap to every click, including tap-to-click.'),
+      tog('haptic_clicks', 'Mouse and trackpad clicks', 'Adds an extra tap to every click, including tap-to-click.'),
       tog('haptic_scroll', 'Scrolling', 'Small steps under your fingers as you scroll.'),
       tog('haptic_typing', 'Typing', 'A tap for each key, felt with a palm or thumb on the trackpad.')),
     h('div', { class: 'card' }, h('h2', {}, 'Strength'),
       seg([['light', 'Light'], ['medium', 'Medium'], ['strong', 'Strong']], () => S().haptic_strength, (v) => set({ haptic_strength: v })),
       h('div', { style: { marginTop: '14px' } }, h('button', { class: 'btn', onclick: () => send('haptic') }, 'Try it'))),
-    h('p', { class: 'note' }, 'Rest a finger on the trackpad to feel it. The taps come from a Force Touch trackpad, because macOS cannot make a separate mouse vibrate.'),
+    h('p', { class: 'note' }, 'Rest a finger on the trackpad to feel it. The taps come from a Force Touch trackpad, because macOS cannot make a separate mouse vibrate. With everything here off, your trackpad still clicks the way macOS makes it click: that part is macOS, not Clanker.'),
   ]],
   notch: ['Notch & keys', 'keys', () => {
     const kb = miniKeyboard();
@@ -270,8 +270,7 @@ const PAGES = {
       line('Open controls', 'Point at the notch, or click it, for quick controls.',
         seg([['point', 'Point'], ['click', 'Click'], ['never', 'Never']], () => S().notch_open, (v) => set({ notch_open: v }))),
       h('div', { class: 'dimmable', 'data-wpm': '' }, tog('notch_wpm', 'Show words per minute')),
-      tog('notch_fullscreen', 'Show in full-screen apps'),
-      tog('notch_shortcuts', 'Show shortcuts I press', 'Only ⌘ and ⌃ combinations, never your typing. Handy when sharing your screen.'));
+      tog('notch_fullscreen', 'Show in full-screen apps'));
     const kbOpts = h('div', { class: 'dimmable' },
       line('Position', null, seg([['cursor', 'Follow cursor'], ['corner', 'Corner']], () => S().mini_position, (v) => set({ mini_position: v }))),
       kb, h('div', { class: 'kbcap' }, 'Type anywhere to try it.'));
@@ -284,7 +283,8 @@ const PAGES = {
       h('div', { class: 'card' }, h('h2', {}, island ? 'Live island' : 'Live notch'),
         notchPreview(),
         line('Show it', null, seg([['always', 'Always'], ['typing', 'While typing'], ['off', 'Off']], () => S().notch, (v) => set({ notch: v }))),
-        notchOpts),
+        notchOpts,
+        tog('notch_shortcuts', 'Show shortcuts I press', 'Only ⌘ and ⌃ combinations, never your typing. Like other notes, they appear even when the live notch is off.')),
       h('div', { class: 'card' },
         tog('mini_keyboard', 'Reactive keyboard', 'A tiny keyboard that lights up as you type.'),
         kbOpts),
@@ -322,16 +322,16 @@ const PAGES = {
     clanker.state.permission ? null : h('div', { class: 'warn' }, h('div', { class: 'grow' }, 'Clanker can’t hear the keys yet. Turn it on under Privacy & Security, Input Monitoring.'),
       h('button', { class: 'btn', onclick: () => send('inputMonitoring') }, 'Open Input Monitoring')),
     h('div', { class: 'card' }, h('h2', {}, 'Dock and menu bar'),
-      tog('show_in_dock', 'Show Clanker in the Dock', 'Turn off to keep it only in the menu bar. Open Clanker from Applications or Spotlight to get back here any time.'),
+      tog('show_in_dock', 'Show in the Dock while this window is open', 'When the window is closed Clanker lives in the menu bar, which lets the notch float over full-screen apps. Open Clanker from Applications or Spotlight to get back here any time.'),
       tog('show_in_menu_bar', 'Show Clanker in the menu bar', 'At least one of the Dock or the menu bar stays on.'),
       tog('hide_mac_menu_bar', 'Hide the Mac menu bar', 'It slides away and returns when you point at the top of the screen. Affects every app.')),
     h('div', { class: 'card' },
       tog('open_at_login', 'Open at login'),
-      tog('surprise_daily', 'Surprise me daily', 'Picks a different switch each day.'),
-      tog('rest_reminder', 'Remind me to rest my hands', 'A quiet note in the notch after 50 minutes of typing.')),
+      tog('surprise_daily', 'Surprise me daily', 'Starting tomorrow, picks a different switch each day, or a different meme if a meme is on.'),
+      tog('rest_reminder', 'Remind me to rest my hands', 'A quiet note at the top of the screen after 50 minutes of typing, even when the live notch is off.')),
     h('div', { class: 'card' },
       line('Pause or resume anywhere', null, h('span', { class: 'kbd' }, '⌃⌥⌘K')),
-      tog('more_shortcuts', 'More shortcuts', '⌃⌥⌘ with ← → changes the switch, with ↑ ↓ changes the volume.')),
+      tog('more_shortcuts', 'More shortcuts', '⌃⌥⌘ with ← → steps to the next switch, or the next meme when a meme is on. ↑ ↓ changes the volume.')),
   ]],
   stats: ['Stats', 'bars', () => {
     const st = clanker.state.stats;

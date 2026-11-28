@@ -159,6 +159,22 @@ pub fn show_without_focus(ns_window: *mut c_void) {
     }
 }
 
+/// isVisible / isOnActiveSpace / occlusion, for the diagnostic log.
+pub fn window_debug(ns_window: *mut c_void) -> String {
+    if ns_window.is_null() {
+        return "no window".into();
+    }
+    unsafe {
+        let w = ns_window as *mut AnyObject;
+        let visible: bool = msg_send![w, isVisible];
+        let active: bool = msg_send![w, isOnActiveSpace];
+        let occlusion: usize = msg_send![w, occlusionState];
+        let level: isize = msg_send![w, level];
+        let behavior: usize = msg_send![w, collectionBehavior];
+        format!("isVisible={visible} onActiveSpace={active} occlusion={occlusion:#x} level={level} behavior={behavior:#x}")
+    }
+}
+
 /// Put a tao window above the menu bar and on every Space, including
 /// full-screen ones. Main thread only.
 pub fn make_overlay(ns_window: *mut c_void, level: isize) {
@@ -184,7 +200,8 @@ pub fn make_overlay(ns_window: *mut c_void, level: isize) {
 }
 
 /// Is the frontmost app showing a window that covers a whole display?
-pub fn frontmost_is_fullscreen(pid: i32) -> bool {
+/// `notch_h`: height of the camera housing on the main display (0 if none).
+pub fn frontmost_is_fullscreen(pid: i32, notch_h: f64) -> bool {
     use core_foundation::array::CFArray;
     use core_foundation::base::{CFType, TCFType};
     use core_foundation::dictionary::CFDictionary;
@@ -202,12 +219,13 @@ pub fn frontmost_is_fullscreen(pid: i32) -> bool {
         return false;
     };
     let list: CFArray<CFType> = unsafe { CFArray::wrap_under_get_rule(list.as_concrete_TypeRef()) };
-    let displays: Vec<(f64, f64)> = CGDisplay::active_displays()
+    let main = CGDisplay::main().id;
+    let displays: Vec<(f64, f64, f64, f64, bool)> = CGDisplay::active_displays()
         .unwrap_or_default()
         .into_iter()
         .map(|d| {
             let b = CGDisplay::new(d).bounds();
-            (b.size.width, b.size.height)
+            (b.origin.x, b.origin.y, b.size.width, b.size.height, d == main)
         })
         .collect();
     let num = |d: &CFDictionary<CFString, CFType>, k: &str| -> Option<f64> {
@@ -227,10 +245,16 @@ pub fn frontmost_is_fullscreen(pid: i32) -> bool {
         };
         let bounds: CFDictionary<CFString, CFType> =
             unsafe { CFDictionary::wrap_under_get_rule(bounds.as_concrete_TypeRef()) };
+        let (x, y) = (num(&bounds, "X").unwrap_or(-1.0), num(&bounds, "Y").unwrap_or(-1.0));
         let (w, h) = (num(&bounds, "Width").unwrap_or(0.0), num(&bounds, "Height").unwrap_or(0.0));
-        // On notched displays full-screen apps sit below the camera housing,
-        // so allow a window up to a menu bar's height shorter than the display.
-        if displays.iter().any(|(dw, dh)| (w - dw).abs() < 1.0 && h <= dh + 1.0 && h >= dh - 60.0) {
+        let near = |a: f64, b: f64| (a - b).abs() < 1.5;
+        // A full-screen window fills its display exactly. On a notched main
+        // display it starts just below the camera housing instead.
+        let full = displays.iter().any(|&(dx, dy, dw, dh, is_main)| {
+            near(x, dx) && near(w, dw)
+                && ((near(y, dy) && near(h, dh)) || (is_main && notch_h > 0.0 && near(y, dy + notch_h) && near(h, dh - notch_h)))
+        });
+        if full {
             return true;
         }
     }
@@ -362,7 +386,24 @@ pub fn set_open_at_login(enabled: bool) -> bool {
     std::fs::write(&plist, body).is_ok()
 }
 
-/// Bring Clanker's windows to the front (it has no Dock icon). Main thread only.
+/// Show or hide the Dock icon (regular vs accessory app). Returns true if
+/// it changed. Main thread only.
+pub fn set_dock_icon(show: bool) -> bool {
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let current: isize = msg_send![app, activationPolicy];
+        // NSApplicationActivationPolicyRegular = 0, Accessory = 1
+        let want: isize = if show { 0 } else { 1 };
+        if current == want {
+            return false;
+        }
+        let _: bool = msg_send![app, setActivationPolicy: want];
+        true
+    }
+}
+
+/// Bring Clanker's windows to the front, even when it is only in the menu bar.
+/// Main thread only.
 pub fn activate() {
     unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];

@@ -1,6 +1,8 @@
 //! Clanker: the sound of a proper mechanical switch for the keyboard you
 //! already have. Menu bar app for macOS 13+.
 
+#[macro_use]
+mod log;
 mod audio;
 mod core;
 mod input;
@@ -20,7 +22,7 @@ use serde_json::{Value, json};
 use tao::dpi::{LogicalPosition, PhysicalPosition};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
-use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS, EventLoopWindowTargetExtMacOS, WindowExtMacOS};
+use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS, WindowExtMacOS};
 use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers};
 use tray_icon::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -31,7 +33,7 @@ use crate::system::NotchGeometry;
 use crate::ui::{KEYBOARD_SIZE, NOTCH_WIN, PANEL_SIZE, Ui, View};
 
 /// Expanded notch panel, inside the overlay window (points).
-const NOTCH_PANEL: (f64, f64) = (600.0, 248.0);
+const NOTCH_PANEL: (f64, f64) = (600.0, 252.0);
 
 struct App {
     core: Arc<Core>,
@@ -63,11 +65,10 @@ fn main() {
     let proxy = event_loop.create_proxy();
 
     let core = Core::new(proxy.clone());
-    event_loop.set_activation_policy(if core.settings.read().show_in_dock {
-        ActivationPolicy::Regular
-    } else {
-        ActivationPolicy::Accessory
-    });
+    // Clanker is a menu bar app at heart: only those can float the notch
+    // over other apps' full-screen spaces. Its Dock icon appears while its
+    // window is open (see sync_dock).
+    event_loop.set_activation_policy(ActivationPolicy::Accessory);
     {
         let p = proxy.clone();
         TrayIconEvent::set_event_handler(Some(move |e| {
@@ -124,8 +125,10 @@ impl App {
             keyboard_until: None,
             mouse: (0.0, 0.0),
         };
+        clog!("start v{} geo={:?} permission={}", ui::VERSION, app.geo, app.permission);
         app.sync_tray();
         app.try_listen();
+        clog!("listening={} permission={}", app.listening, app.permission);
         if !app.permission || !app.listening {
             app.show(View::Onboard, target);
         } else if !launched_at_login() {
@@ -148,9 +151,25 @@ impl App {
 
     // ---------- Dock and menu bar ----------
 
-    fn sync_dock(&self, target: &EventLoopWindowTarget<UserEvent>) {
-        let dock = self.core.settings.read().show_in_dock;
-        target.set_activation_policy_at_runtime(if dock { ActivationPolicy::Regular } else { ActivationPolicy::Accessory });
+    /// Dock icon while the main window (or welcome) is open, if enabled.
+    /// Otherwise Clanker stays a menu bar app, which is what lets the notch
+    /// appear over full-screen apps.
+    fn sync_dock(&self) {
+        let window_open = [View::Settings, View::Onboard]
+            .iter()
+            .any(|v| self.ui.window(*v).is_some_and(|w| w.is_visible()));
+        let regular = self.core.settings.read().show_in_dock && window_open;
+        if system::set_dock_icon(regular) {
+            clog!("dock icon {}", if regular { "shown" } else { "hidden" });
+            if !regular {
+                // Rejoin whatever Space is in front, full screen included.
+                for v in [View::Notch, View::Keyboard] {
+                    if let Some(w) = self.ui.window(v).filter(|w| w.is_visible()) {
+                        system::show_without_focus(w.ns_window());
+                    }
+                }
+            }
+        }
     }
 
     fn sync_tray(&mut self) {
@@ -190,6 +209,10 @@ impl App {
     fn show(&mut self, view: View, target: &EventLoopWindowTarget<UserEvent>) {
         let w = self.ui.ensure(view, target, &self.proxy, &self.geo);
         w.set_visible(true);
+        if matches!(view, View::Settings | View::Onboard) {
+            self.sync_dock();
+        }
+        let w = self.ui.window(view).expect("just created");
         if matches!(view, View::Panel | View::Settings | View::Onboard) {
             w.set_focus();
             system::activate();
@@ -201,6 +224,9 @@ impl App {
     fn hide(&self, view: View) {
         if let Some(w) = self.ui.window(view) {
             w.set_visible(false);
+        }
+        if matches!(view, View::Settings | View::Onboard) {
+            self.sync_dock();
         }
     }
 
@@ -231,7 +257,7 @@ impl App {
                 _ => {}
             },
             UserEvent::StateChanged => {
-                self.sync_dock(target);
+                self.sync_dock();
                 self.sync_tray();
                 self.sync_overlays(target);
                 self.push_state();
@@ -252,8 +278,9 @@ impl App {
                 self.follow_cursor();
             }
             UserEvent::MouseDown(x, y) => {
-                let open_by = self.core.settings.read().notch_open;
-                if open_by == OpenBy::Click && self.in_notch(x, y) {
+                let (open_by, mode) = { let s = self.core.settings.read(); (s.notch_open, s.notch) };
+                let reachable = mode != NotchMode::Off && self.ui.window(View::Notch).is_some_and(|w| w.is_visible());
+                if open_by == OpenBy::Click && reachable && self.notch_hot(x, y) {
                     self.set_notch_open(!self.notch_open);
                 } else if self.notch_open && !self.in_notch_panel(x, y) {
                     self.set_notch_open(false);
@@ -261,7 +288,14 @@ impl App {
             }
             UserEvent::Shortcut(label) => self.ui.call(View::Notch, "shortcut", &json!(label)),
             UserEvent::Notice(text) => self.ui.call(View::Notch, "notice", &json!(text)),
-            UserEvent::Haptic(strength) => system::haptic(strength),
+            UserEvent::Haptic(kind) => {
+                // Re-check: a tap queued just before the switch was turned
+                // off must not play.
+                let s = self.core.settings.read();
+                if kind.enabled(&s) {
+                    system::haptic(s.haptic_strength);
+                }
+            }
             UserEvent::Ipc(view, body) => self.on_ipc(view, &body, target),
         }
     }
@@ -371,9 +405,12 @@ impl App {
         let mut s = self.core.settings.read().clone();
         s.packs.retain(|p| p.id != id);
         let _ = std::fs::remove_dir_all(packs_dir().join(id));
-        let profile = if s.profile == format!("pack:{id}") { "creme".to_string() } else { s.profile.clone() };
-        self.core.forget_bank(&format!("pack:{id}"));
-        self.core.update(&json!({ "packs": s.packs, "profile": profile }));
+        let pid = format!("pack:{id}");
+        let profile = if s.profile == pid { "creme".to_string() } else { s.profile.clone() };
+        // App rules that used this pack fall back to the main choice.
+        s.app_rules.retain(|r| r.action != pid);
+        self.core.forget_bank(&pid);
+        self.core.update(&json!({ "packs": s.packs, "profile": profile, "app_rules": s.app_rules }));
     }
 
     fn choose_app(&mut self) {
@@ -411,12 +448,27 @@ impl App {
         x >= rx - 12.0 && x <= rx + NOTCH_PANEL.0 + 12.0 && y <= NOTCH_PANEL.1 + 12.0
     }
 
+    /// Where pointing or clicking opens the notch. On Macs without a notch
+    /// the island only exists while it is showing, so there is nothing to
+    /// open when it isn't.
+    fn notch_hot(&self, x: f64, y: f64) -> bool {
+        if !self.geo.has_notch {
+            let always = self.core.settings.read().notch == NotchMode::Always;
+            if !always && !self.core.stats.lock().typing(Instant::now()) {
+                return false;
+            }
+        }
+        self.in_notch(x, y)
+    }
+
     fn on_pointer(&mut self, x: f64, y: f64) {
-        if self.core.settings.read().notch_open != OpenBy::Point {
+        let (open_by, mode) = { let s = self.core.settings.read(); (s.notch_open, s.notch) };
+        if open_by != OpenBy::Point || mode == NotchMode::Off {
+            self.notch_open_at = None;
             return;
         }
         if !self.notch_open {
-            if self.in_notch(x, y) {
+            if self.notch_hot(x, y) {
                 self.notch_open_at.get_or_insert(Instant::now() + Duration::from_millis(120));
             } else {
                 self.notch_open_at = None;
@@ -435,6 +487,8 @@ impl App {
             return;
         }
         self.notch_open = open;
+        *self.core.overlay_rect.lock() = open.then(|| ((self.geo.screen_w - NOTCH_PANEL.0) / 2.0, 0.0, NOTCH_PANEL.0, NOTCH_PANEL.1));
+        clog!("notch {} (pointer {:?})", if open { "open" } else { "close" }, self.mouse);
         if let Some(w) = self.ui.window(View::Notch) {
             let _ = w.set_ignore_cursor_events(!open);
         }
@@ -445,12 +499,28 @@ impl App {
     fn sync_overlays(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         let s = self.core.settings.read().clone();
         let fullscreen = self.core.env.read().fullscreen;
-        let notch_visible = s.notch != NotchMode::Off && (s.notch_fullscreen || !fullscreen);
+        // The window stays up even when the live notch is Off, so notices
+        // (sound on/off, rest reminder, shortcuts) still have somewhere to
+        // appear; the page draws nothing else in that mode.
+        let notch_visible = s.notch_fullscreen || !fullscreen;
+        if self.notch_open && (s.notch == NotchMode::Off || s.notch_open == OpenBy::Never) {
+            self.set_notch_open(false);
+        }
+        if s.notch_open != OpenBy::Point {
+            self.notch_open_at = None;
+        }
+        let was = self.ui.window(View::Notch).is_some_and(|w| w.is_visible());
+        if was != notch_visible {
+            clog!("notch overlay {} (mode {:?}, fullscreen {fullscreen}, show in full screen {})",
+                if notch_visible { "shown" } else { "hidden" }, s.notch, s.notch_fullscreen);
+        }
         if notch_visible {
             let w = self.ui.ensure(View::Notch, target, &self.proxy, &self.geo);
             w.set_outer_position(LogicalPosition::new((self.geo.screen_w - NOTCH_WIN.0) / 2.0, 0.0));
             if !w.is_visible() {
+                let before = w.is_visible();
                 system::show_without_focus(w.ns_window());
+                clog!("notch window ordered front: visible {before} -> {} ({})", w.is_visible(), system::window_debug(w.ns_window()));
             }
         } else {
             self.set_notch_open(false);
@@ -460,7 +530,7 @@ impl App {
             self.ui.ensure(View::Keyboard, target, &self.proxy, &self.geo);
         }
         self.sync_keyboard();
-        let wants = (notch_visible && s.notch_open == OpenBy::Point)
+        let wants = (notch_visible && s.notch != NotchMode::Off && s.notch_open == OpenBy::Point)
             || (s.mini_keyboard && s.mini_position == KbPosition::Cursor);
         self.core.want_moves.store(wants, Ordering::Relaxed);
     }
@@ -551,6 +621,7 @@ impl App {
     fn poll_environment(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         let permission = system::has_input_monitoring();
         if permission != self.permission {
+            clog!("input monitoring permission {} -> {}", self.permission, permission);
             self.permission = permission;
             if permission {
                 // A tap made before permission was granted keeps getting no
@@ -561,8 +632,20 @@ impl App {
             self.show(View::Onboard, target);
             self.push_state();
         }
+        let geo = system::notch_geometry();
+        if (geo.screen_w, geo.notch_w, geo.notch_h, geo.has_notch) != (self.geo.screen_w, self.geo.notch_w, self.geo.notch_h, self.geo.has_notch) {
+            clog!("screen changed: {:?}", geo);
+            self.geo = geo;
+            self.core.screen_w.store(geo.screen_w.to_bits(), Ordering::Relaxed);
+            self.set_notch_open(false);
+            if let Some(w) = self.ui.window(View::Notch) {
+                w.set_outer_position(LogicalPosition::new((geo.screen_w - NOTCH_WIN.0) / 2.0, 0.0));
+            }
+            self.push_state();
+        }
         let front = system::frontmost_app();
-        let fullscreen = front.as_ref().is_some_and(|f| system::frontmost_is_fullscreen(f.pid));
+        let notch_h = if self.geo.has_notch { self.geo.notch_h } else { 0.0 };
+        let fullscreen = front.as_ref().is_some_and(|f| f.pid != std::process::id() as i32 && system::frontmost_is_fullscreen(f.pid, notch_h));
         let env = Env { in_call: system::microphone_in_use(), headphones: system::headphones_connected(), front, fullscreen };
         let fullscreen_changed = self.core.env.read().fullscreen != env.fullscreen;
         self.core.set_env(env);

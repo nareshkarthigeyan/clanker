@@ -27,6 +27,7 @@
   .msg { position: absolute; top: var(--nh); left: 0; right: 0; text-align: center; font-weight: 800; font-size: 13px; padding: 4px 12px 0; opacity: 0; transform: translateY(-4px); transition: opacity .3s var(--ease), transform .4s var(--ease); white-space: nowrap; }
   .notice .msg { transform: none; }
   .notice .msg { opacity: 1; }
+  .open .msg, .open .wings { opacity: 0 !important; }
   .notice .wings { opacity: 1; }
 
   /* Expanded controls */
@@ -78,7 +79,7 @@ $('#controls').append(tonePad({ cols: 9, rows: 7, knob: 14 }), h('div', { class:
   volumeBar(() => S().volume, (v) => set({ volume: v })),
   h('div', { class: 'tiles' },
     tile('power', 'On', () => S().on, () => set({ on: !S().on })),
-    tile('mouse', 'Mouse', () => S().mouse, () => set({ mouse: !S().mouse })),
+    tile('mouse', 'Clicks', () => S().mouse, () => set({ mouse: !S().mouse })),
     tile('keys', 'Keys', () => S().keys, () => set({ keys: !S().keys })),
     tile('spatial', 'Spatial', () => S().spatial, () => set({ spatial: !S().spatial })))));
 const meter = h('span', { class: 'meter' }, ...Array.from({ length: 6 }, () => h('i')));
@@ -90,12 +91,14 @@ function layout() {
   const nw = g.has_notch ? g.notch_w : 0, nh = g.has_notch ? g.notch_h : g.menu_bar_h;
   const now = Date.now();
   const noticing = now < noticeUntil;
-  const showLive = s.notch === 'always' || (live.typing && (s.notch_wpm || s.notch_style === 'meter'));
+  // Always: out while Clanker is playing. While typing: out as you type.
+  // Off: nothing but notices.
+  const showLive = s.notch === 'always' ? !!st.playing : s.notch === 'typing' && live.typing;
   let w, ht, r = g.has_notch ? 10 : 14, hidden = false;
   if (open) {
-    w = 600; ht = 248; r = 36;
+    w = 600; ht = 252; r = 36;
   } else if (noticing) {
-    w = Math.max(nw + 140, noticeText.length * 8 + 60); ht = nh + 26; r = 16;
+    w = Math.min(560, Math.max(nw + 140, noticeText.length * 8 + 60)); ht = nh + 26; r = 16;
   } else if (showLive) {
     w = (nw || 90) + 140; ht = nh;
   } else {
@@ -108,23 +111,30 @@ function layout() {
   shape.classList.toggle('hidden', hidden);
   shape.classList.toggle('open', open);
   shape.classList.toggle('live', showLive);
-  shape.classList.toggle('notice', noticing);
-  const p = st.profiles.find((x) => x.id === (st.playing || s.profile)) || st.profiles[0];
+  shape.classList.toggle('notice', noticing && !open);
+  // Name, colour and highlight all follow your pick (the status line in
+  // the menu says when an app rule plays something else).
+  const p = st.profiles.find((x) => x.id === s.profile) || st.profiles[0];
   shape.style.setProperty('--c', p.color);
   const right = $('#right');
   if (s.notch_style === 'meter') {
     if (right.firstChild !== meter) right.replaceChildren(meter);
     [...meter.children].forEach((bar, i) => { bar.style.height = `${3 + Math.max(0, live.level * 14 - i * 1.6) * (1 - Math.abs(i - 2.5) / 6)}px`; });
-  } else {
+  } else if (s.notch_wpm) {
     right.replaceChildren(h('b', {}, String(live.wpm)), ' wpm');
+  } else {
+    right.replaceChildren();
   }
   $('#msg').textContent = noticeText;
   name.textContent = p.name;
   today.textContent = `${fmt(st.stats.today)} today`;
-  const key = st.profiles.map((x) => x.id).join();
+  // Only the current category: memes with memes, switches with switches.
+  const meme = s.profile.startsWith('meme:');
+  const group = st.profiles.filter((x) => (x.kind === 'meme') === meme);
+  const key = group.map((x) => x.id).join();
   if (key !== swatchKey) {
     swatchKey = key;
-    swatches.replaceChildren(...st.profiles.map((x) => previewable(h('button', { 'data-id': x.id, title: x.name, onclick: () => set({ profile: x.id }) }, swatch(x.color)), x.id)));
+    swatches.replaceChildren(...group.map((x) => previewable(h('button', { 'data-id': x.id, title: x.name, onclick: () => set({ profile: x.id }) }, swatch(x.color)), x.id)));
   }
   for (const b of swatches.children) b.setAttribute('aria-pressed', String(b.dataset.id === s.profile));
 }
@@ -137,7 +147,6 @@ clanker.expand = (v) => {
 const flash = (text, ms) => { noticeText = text; noticeUntil = Date.now() + ms; layout(); setTimeout(layout, ms + 20); };
 clanker.notice = (t) => flash(t, t.length > 16 ? 4000 : 1500);
 clanker.shortcut = (t) => flash(t, 1200);
-addEventListener('keydown', (e) => { if (e.key === 'Escape') send('notch', { open: false }); });
 </script>
 </body>
 </html>

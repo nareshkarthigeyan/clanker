@@ -217,35 +217,43 @@ impl Settings {
     /// Apply a partial JSON object from the UI. Unknown keys are ignored and
     /// values are validated by round-tripping through the typed struct.
     pub fn merge(&mut self, patch: &serde_json::Value) -> bool {
-        let Ok(mut current) = serde_json::to_value(&*self) else { return false };
-        let (Some(obj), Some(p)) = (current.as_object_mut(), patch.as_object()) else { return false };
+        let Ok(base) = serde_json::to_value(&*self) else { return false };
+        let Some(p) = patch.as_object() else { return false };
+        // Apply each key on its own, so one bad value can't sink the rest.
+        let mut current = base;
         for (k, v) in p {
-            if obj.contains_key(k) {
-                obj.insert(k.clone(), v.clone());
+            let Some(obj) = current.as_object() else { break };
+            if !obj.contains_key(k) {
+                continue;
+            }
+            let mut trial = current.clone();
+            trial.as_object_mut().unwrap().insert(k.clone(), v.clone());
+            if serde_json::from_value::<Settings>(trial.clone()).is_ok() {
+                current = trial;
             }
         }
-        match serde_json::from_value::<Settings>(current) {
-            Ok(mut next) => {
-                next.volume = next.volume.clamp(0.0, 1.0);
-                next.ambience_volume = next.ambience_volume.clamp(0.0, 1.0);
-                next.humanise = next.humanise.clamp(0.0, 1.0);
-                next.gamble_chance = next.gamble_chance.clamp(0.005, 0.25);
-                // Never hide Clanker from both the Dock and the menu bar.
-                if !next.show_in_dock && !next.show_in_menu_bar {
-                    if patch.get("show_in_dock") == Some(&serde_json::Value::Bool(false)) {
-                        next.show_in_menu_bar = true;
-                    } else {
-                        next.show_in_dock = true;
-                    }
-                }
-                next.tone_x = next.tone_x.clamp(-1.0, 1.0);
-                next.tone_y = next.tone_y.clamp(-1.0, 1.0);
-                let changed = next != *self;
-                *self = next;
-                changed
+        let Ok(mut next) = serde_json::from_value::<Settings>(current) else { return false };
+        next.volume = next.volume.clamp(0.0, 1.0);
+        next.ambience_volume = next.ambience_volume.clamp(0.0, 1.0);
+        next.humanise = next.humanise.clamp(0.0, 1.0);
+        next.gamble_chance = next.gamble_chance.clamp(0.005, 0.25);
+        next.tone_x = next.tone_x.clamp(-1.0, 1.0);
+        next.tone_y = next.tone_y.clamp(-1.0, 1.0);
+        // Never hide Clanker from both the Dock and the menu bar.
+        if !next.show_in_dock && !next.show_in_menu_bar {
+            if patch.get("show_in_dock") == Some(&serde_json::Value::Bool(false)) {
+                next.show_in_menu_bar = true;
+            } else {
+                next.show_in_dock = true;
             }
-            Err(_) => false,
         }
+        // Turning "Surprise me daily" on starts tomorrow, not right now.
+        if next.surprise_daily && !self.surprise_daily {
+            next.surprise_day = chrono::Local::now().date_naive().to_string();
+        }
+        let changed = next != *self;
+        *self = next;
+        changed
     }
 }
 
@@ -275,6 +283,14 @@ mod tests {
     fn merge_rejects_bad_types() {
         let mut s = Settings::default();
         assert!(!s.merge(&serde_json::json!({"volume": "loud"})));
+        assert_eq!(s.volume, 0.75);
+    }
+
+    #[test]
+    fn one_bad_key_does_not_sink_the_rest() {
+        let mut s = Settings::default();
+        assert!(s.merge(&serde_json::json!({"volume": "loud", "mouse": false})));
+        assert!(!s.mouse);
         assert_eq!(s.volume, 0.75);
     }
 

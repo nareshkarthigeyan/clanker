@@ -15,7 +15,7 @@ use crate::audio::decode::decode_mono;
 use crate::audio::engine::{Engine, ToneParams};
 use crate::keymap::{self, KeyInfo};
 use crate::profiles::{self, PROFILES};
-use crate::settings::{CallMode, Settings, Strength, packs_dir};
+use crate::settings::{CallMode, Settings, packs_dir};
 use crate::stats::Stats;
 use crate::system::FrontApp;
 
@@ -33,10 +33,29 @@ pub enum UserEvent {
     MouseDown(f64, f64),
     Shortcut(String),
     Notice(String),
-    Haptic(Strength),
+    /// A trackpad tap; the main thread re-checks the matching setting.
+    Haptic(HapticKind),
     Tray(tray_icon::TrayIconEvent),
     /// A Mac menu bar command, by id.
     Menu(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HapticKind {
+    Typing,
+    Click,
+    Scroll,
+}
+
+impl HapticKind {
+    /// Is this kind of tap still switched on?
+    pub fn enabled(self, s: &Settings) -> bool {
+        match self {
+            HapticKind::Typing => s.haptic_typing,
+            HapticKind::Click => s.haptic_clicks,
+            HapticKind::Scroll => s.haptic_scroll,
+        }
+    }
 }
 
 /// What the rest of the system tells us, refreshed about once a second.
@@ -92,6 +111,8 @@ struct Hot {
     last_move_sent: Option<Instant>,
     /// Keys whose press won the gamble, so their release plays too.
     gamble_won: HashSet<&'static str>,
+    /// Keys whose press was a shortcut, so their release stays quiet too.
+    swallowed: HashSet<u16>,
 }
 
 pub struct Core {
@@ -111,6 +132,10 @@ pub struct Core {
     pub screen_w: AtomicU64,
     /// Whether overlays want mouse-move events (notch hover, mini keyboard).
     pub want_moves: std::sync::atomic::AtomicBool,
+    /// The open notch panel, in screen points, while it takes clicks.
+    pub overlay_rect: Mutex<Option<(f64, f64, f64, f64)>>,
+    /// Sound banks that failed to load, so they aren't retried every key.
+    failed: Mutex<HashSet<String>>,
 }
 
 impl Core {
@@ -139,12 +164,15 @@ impl Core {
                 scroll_accum: 0.0,
                 last_move_sent: None,
                 gamble_won: HashSet::new(),
+                swallowed: HashSet::new(),
             }),
             status: RwLock::new(Status::Paused),
             notify,
             persist,
             screen_w: AtomicU64::new(1440f64.to_bits()),
             want_moves: std::sync::atomic::AtomicBool::new(false),
+            overlay_rect: Mutex::new(None),
+            failed: Mutex::new(HashSet::new()),
         });
         let c = core.clone();
         std::thread::spawn(move || {
@@ -198,6 +226,16 @@ impl Core {
             let mut s = self.settings.write();
             let before = s.clone();
             let changed = s.merge(patch);
+            if let (Ok(a), Ok(b)) = (serde_json::to_value(&before), serde_json::to_value(&*s)) {
+                let diff: Vec<String> = b.as_object().into_iter().flatten()
+                    .filter(|(k, v)| a.get(k.as_str()) != Some(v))
+                    .map(|(k, v)| format!("{k}={v}")).collect();
+                let rejected: Vec<&String> = patch.as_object().into_iter().flatten()
+                    .filter(|(k, v)| b.get(k.as_str()) != Some(v)).map(|(k, _)| k).collect();
+                if !diff.is_empty() || !rejected.is_empty() {
+                    clog!("settings {} {}", diff.join(" "), if rejected.is_empty() { String::new() } else { format!("(not applied as sent: {rejected:?})") });
+                }
+            }
             if changed && self.persist {
                 s.save();
             }
@@ -209,6 +247,9 @@ impl Core {
             )
         };
         if !changed {
+            // Still resync the windows: they show the change optimistically,
+            // and a rejected or clamped value must snap back.
+            self.send(UserEvent::StateChanged);
             return;
         }
         let (loop_changed, volume_changed) = ambience_changed;
@@ -248,7 +289,11 @@ impl Core {
                 return;
             }
             let seed = today.bytes().fold(7u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64));
-            PROFILES[(seed % PROFILES.len() as u64) as usize].id
+            let pool: Vec<String> = self.same_kind_ids(&s.profile).into_iter().filter(|id| *id != s.profile && id != "meme:roulette").collect();
+            if pool.is_empty() {
+                return;
+            }
+            pool[(seed % pool.len() as u64) as usize].clone()
         };
         self.update(&serde_json::json!({ "profile": pick, "surprise_day": today }));
     }
@@ -274,7 +319,6 @@ impl Core {
         }
     }
 
-    /// Load a sample bank in the background; presses before it lands are silent.
     /// Warm a sample bank in the background (switch picked, app rule).
     pub fn ensure_bank(&self, id: &str) {
         if self.banks.read().contains_key(id) || !self.loading.lock().insert(id.to_string()) {
@@ -294,11 +338,27 @@ impl Core {
         if let Some(b) = self.banks.read().get(id) {
             return Some(b.clone());
         }
-        load_into(&self.banks, id)
+        if self.failed.lock().contains(id) {
+            return None;
+        }
+        // Meme Roulette decodes every clip and packs read from disk: too slow
+        // for the input thread, so they load in the background. Everything
+        // else decodes in a millisecond or two and loads right here, even if
+        // a background warm-up is already on its way.
+        if id == "meme:roulette" || id.starts_with("pack:") {
+            self.ensure_bank(id);
+            return None;
+        }
+        let b = load_into(&self.banks, id);
+        if b.is_none() {
+            self.failed.lock().insert(id.to_string());
+        }
+        b
     }
 
     pub fn forget_bank(&self, id: &str) {
         self.banks.write().remove(id);
+        self.failed.lock().remove(id);
     }
 
     // ---------- input ----------
@@ -334,6 +394,10 @@ impl Core {
         let info = keymap::info_for_keycode(keycode);
 
         if down && !repeat && self.handle_shortcut(keycode, flags) {
+            self.hot.lock().swallowed.insert(keycode);
+            return;
+        }
+        if !down && self.hot.lock().swallowed.remove(&keycode) {
             return;
         }
 
@@ -344,7 +408,8 @@ impl Core {
                 self.send(UserEvent::Notice("Time to rest your hands".into()));
             }
             if s.haptic_typing {
-                self.send(UserEvent::Haptic(s.haptic_strength));
+                clog!("haptic: typing");
+                self.send(UserEvent::Haptic(HapticKind::Typing));
             }
             let is_modifier = keymap::modifier_flag_mask(keycode).is_some();
             if s.notch_shortcuts && !is_modifier && flags & (FLAG_CMD | FLAG_CTRL) != 0 {
@@ -422,7 +487,7 @@ impl Core {
                 self.send(UserEvent::Notice(if on { "Sound off" } else { "Sound on" }.into()));
             }
             keymap::KEYCODE_LEFT | keymap::KEYCODE_RIGHT if more => {
-                let ids = self.all_profile_ids();
+                let ids = self.same_kind_ids(&profile);
                 let i = ids.iter().position(|p| *p == profile).unwrap_or(0);
                 let next = if keycode == keymap::KEYCODE_RIGHT { (i + 1) % ids.len() } else { (i + ids.len() - 1) % ids.len() };
                 self.update(&serde_json::json!({ "profile": ids[next] }));
@@ -439,20 +504,31 @@ impl Core {
         true
     }
 
-    pub fn all_profile_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = PROFILES.iter().map(|p| p.id.to_string()).collect();
-        ids.extend(crate::memes::MEMES.iter().map(|m| m.id.to_string()));
-        ids.extend(self.settings.read().packs.iter().map(|p| format!("pack:{}", p.id)));
-        ids
+    /// Memes cycle among memes; switches and your own packs among themselves.
+    pub fn same_kind_ids(&self, current: &str) -> Vec<String> {
+        if crate::memes::is_meme(current) {
+            crate::memes::MEMES.iter().map(|m| m.id.to_string()).collect()
+        } else {
+            let mut ids: Vec<String> = PROFILES.iter().map(|p| p.id.to_string()).collect();
+            ids.extend(self.settings.read().packs.iter().map(|p| format!("pack:{}", p.id)));
+            ids
+        }
     }
 
     pub fn on_mouse(&self, button: u8, down: bool, x: f64, y: f64) {
         let s = self.settings.read();
+        // Clicks on the open notch panel are Clanker's own: no click sound
+        // or haptic on top of whatever the control does.
+        let on_overlay = self.overlay_rect.lock().is_some_and(|(rx, ry, rw, rh)| x >= rx && x <= rx + rw && y >= ry && y <= ry + rh);
         if down {
-            if s.haptic_clicks {
-                self.send(UserEvent::Haptic(s.haptic_strength));
+            if s.haptic_clicks && !on_overlay {
+                clog!("haptic: click");
+                self.send(UserEvent::Haptic(HapticKind::Click));
             }
             self.send(UserEvent::MouseDown(x, y));
+        }
+        if on_overlay {
+            return;
         }
         if !s.mouse || !matches!(self.status(), Status::Playing { .. }) {
             return;
@@ -485,7 +561,8 @@ impl Core {
         let step = if continuous { 36.0 } else { 1.0 };
         if hot.scroll_accum >= step {
             hot.scroll_accum = 0.0;
-            self.send(UserEvent::Haptic(s.haptic_strength));
+            clog!("haptic: scroll");
+            self.send(UserEvent::Haptic(HapticKind::Scroll));
         }
     }
 
@@ -733,6 +810,44 @@ mod behaviour {
     }
 
     #[test]
+    fn shortcut_release_stays_quiet() {
+        let (c, _) = core(|_| {});
+        down(&c, keymap::KEYCODE_K, HYPER); // off
+        down(&c, keymap::KEYCODE_K, HYPER); // on again
+        c.on_key(keymap::KEYCODE_K, KeyEventKind::Up, HYPER);
+        assert_eq!(plays(&c), 0, "neither the shortcut press nor its release clicks");
+    }
+
+    #[test]
+    fn cycling_stays_within_memes_or_switches() {
+        let (c, _) = core(|s| { s.more_shortcuts = true; s.profile = "meme:huzz".into(); });
+        for _ in 0..80 {
+            down(&c, keymap::KEYCODE_RIGHT, HYPER);
+            assert!(c.settings.read().profile.starts_with("meme:"));
+        }
+        c.update(&serde_json::json!({ "profile": "creme" }));
+        for _ in 0..80 {
+            down(&c, keymap::KEYCODE_RIGHT, HYPER);
+            assert!(!c.settings.read().profile.starts_with("meme:"));
+        }
+    }
+
+    #[test]
+    fn clicks_on_the_open_notch_are_silent() {
+        let (c, events) = core(|s| s.haptic_clicks = true);
+        for _ in 0..200 {
+            if !c.mouse.read().is_empty() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        *c.overlay_rect.lock() = Some((456.0, 0.0, 600.0, 252.0));
+        c.on_mouse(0, true, 700.0, 100.0);
+        assert_eq!(plays(&c), 0);
+        assert!(!events.lock().iter().any(|e| matches!(e, UserEvent::Haptic(_))));
+        c.on_mouse(0, true, 100.0, 600.0);
+        assert_eq!(plays(&c), 1, "clicks elsewhere still play");
+    }
+
+    #[test]
     fn caps_lock_presses_and_releases() {
         let (c, events) = core(|_| {});
         c.on_key(57, KeyEventKind::Flags, 0x0001_0000);
@@ -766,7 +881,7 @@ mod behaviour {
         assert_eq!(c.settings.read().profile, "holythock");
         down(&c, keymap::KEYCODE_LEFT, HYPER);
         down(&c, keymap::KEYCODE_LEFT, HYPER);
-        assert_eq!(&c.settings.read().profile, c.all_profile_ids().last().unwrap(), "wraps around");
+        assert_eq!(&c.settings.read().profile, c.same_kind_ids("creme").last().unwrap(), "wraps around");
         down(&c, keymap::KEYCODE_UP, HYPER);
         assert!((c.settings.read().volume - 0.55).abs() < 1e-6);
         down(&c, keymap::KEYCODE_DOWN, HYPER);
@@ -806,7 +921,7 @@ mod behaviour {
         c.on_mouse(0, true, 100.0, 100.0);
         c.on_mouse(0, false, 100.0, 100.0);
         assert_eq!(plays(&c), 2);
-        assert!(events.lock().iter().any(|e| matches!(e, UserEvent::Haptic(_))));
+        assert!(events.lock().iter().any(|e| matches!(e, UserEvent::Haptic(HapticKind::Click))));
     }
 
     #[test]

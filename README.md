@@ -52,6 +52,15 @@ On first launch, turn Clanker on in System Settings → Privacy & Security → I
 
 macOS ties Input Monitoring permission to the app's signature. If a code-signing identity named **Clanker Local Signing** is in your keychain, `bundle.sh` signs with it, so the permission survives rebuilds. Without it, builds are signed ad-hoc and macOS asks again after each one.
 
+## Dock and menu bar
+
+Clanker lives in the menu bar. While its window is open it also shows a Dock icon, which you can turn off in Settings → General. When the window is closed it goes back to being a menu bar app. That's what lets the live notch float over full-screen apps: macOS only allows that for menu bar apps. Open Clanker from Applications or Spotlight to bring the window back.
+
+## Troubleshooting
+
+- **A click sound when you touch the trackpad:** that's **Clicks** in the menu or Settings → Sound → Mouse clicks. Your trackpad's own physical click is macOS, not Clanker, and stays even with every haptic off.
+- **Diagnostic log:** `~/Library/Logs/Clanker/clanker.log` records state changes such as the notch opening, overlays, haptics, settings and permission. It never records what you type.
+
 ## How it's built
 
 All the logic is Rust:

@@ -19,12 +19,15 @@
   header .status { color: var(--lilac); font-weight: 600; font-size: 12px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
   header .toggle { margin-left: auto; }
 
-  .quick { display: grid; grid-template-columns: 1fr 40px 40px 40px; gap: 8px; padding: 0 16px 12px; }
-  .quick .vol { height: 36px; border-radius: 12px; }
-  .quick .vol .fill { border-radius: 12px; min-width: 36px; }
-  .qb { height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--lime); color: var(--ink); position: relative; }
+  .quick { display: grid; gap: 8px; padding: 0 16px 12px; }
+  .quick .vol { height: 32px; border-radius: 11px; }
+  .quick .vol .fill { border-radius: 11px; min-width: 32px; }
+  .pills { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; }
+  .qb { height: 34px; border-radius: 11px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px;
+    background: var(--lime); color: var(--ink); position: relative; font-weight: 800; font-size: 12px; white-space: nowrap; }
   .qb[aria-pressed="false"] { background: var(--card-2); color: var(--muted); }
-  .qb svg { width: 18px; height: 18px; }
+  .qb svg { width: 16px; height: 16px; flex: none; }
+  .qb .st { font-weight: 700; opacity: .75; }
   .qb select { position: absolute; inset: 0; opacity: 0; }
 
   .tabs { padding: 0 16px 10px; }
@@ -112,20 +115,30 @@ const P = () => clanker.state.profiles;
 $('header').append(toggle(() => S().on, (v) => set({ on: v }), 'Sound on'));
 
 // Quick controls: volume, mouse, keys, ambience
-const qb = (ic, title, key) => {
-  const b = h('button', { class: 'qb', title, onclick: () => set({ [key]: !S()[key] }) });
+// Labeled on/off pills, so it's always clear what makes a sound.
+const qb = (ic, label, title, key) => {
+  const st = h('span', { class: 'st' });
+  const b = h('button', { class: 'qb', title, role: 'switch', onclick: () => set({ [key]: !S()[key] }) });
   b.innerHTML = ICONS[ic];
-  clanker.on(() => b.setAttribute('aria-pressed', String(!!S()[key])));
+  b.append(label, st);
+  clanker.on(() => { const on = !!S()[key]; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-checked', String(on)); st.textContent = on ? 'On' : 'Off'; });
   return b;
 };
 const amb = h('div', { class: 'qb', title: 'Ambience' });
 amb.innerHTML = ICONS.cloud;
+const ambName = h('span');
+amb.append(ambName);
 const ambSelect = h('select', { 'aria-label': 'Ambience', onchange: (e) => set({ ambience: e.target.value || null }) },
   h('option', { value: '' }, 'No ambience'), h('option', { value: 'rain' }, 'Rain'), h('option', { value: 'ocean' }, 'Ocean'),
   h('option', { value: 'fireplace' }, 'Fireplace'), h('option', { value: 'brown' }, 'Brown noise'));
 amb.append(ambSelect);
-clanker.on(() => { amb.setAttribute('aria-pressed', String(!!S().ambience)); ambSelect.value = S().ambience || ''; });
-$('#quick').append(volumeBar(() => S().volume, (v) => set({ volume: v })), qb('mouse', 'Mouse clicks', 'mouse'), qb('keys', 'Key sounds', 'keys'), amb);
+clanker.on(() => {
+  amb.setAttribute('aria-pressed', String(!!S().ambience));
+  ambSelect.value = S().ambience || '';
+  ambName.textContent = { rain: 'Rain', ocean: 'Ocean', fireplace: 'Fire', brown: 'Brown noise' }[S().ambience] || 'Ambience';
+});
+$('#quick').append(volumeBar(() => S().volume, (v) => set({ volume: v })),
+  h('div', { class: 'pills' }, qb('keys', 'Keys', 'Key sounds', 'keys'), qb('mouse', 'Clicks', 'Mouse and trackpad click sounds', 'mouse'), amb));
 
 // Tabs: Memes first.
 let tab = 'memes';
@@ -144,7 +157,7 @@ const range = h('input', { type: 'range', min: 0.5, max: 25, step: 0.5, 'aria-la
 const slide = h('div', { class: 'collapse' }, h('div', {}, h('div', { class: 'slide' }, range, pct)));
 gamble.append(
   h('div', { class: 'top' }, h('span', { class: 'dice' }, '🎲'),
-    h('div', {}, h('div', { class: 'title' }, 'Gamble mode'), h('div', { class: 'sub' }, 'Keys stay silent, except when they don’t.')),
+    h('div', {}, h('div', { class: 'title' }, 'Gamble mode'), h('div', { class: 'sub' }, 'Keys stay silent. Each press has a small chance of making a sound.')),
     toggle(() => S().gamble, (v) => set({ gamble: v }), 'Gamble mode')),
   slide);
 clanker.on(() => {
@@ -189,7 +202,8 @@ let listKey = '';
 function renderSwitches() {
   const hasPacks = P().some((p) => p.kind === 'custom');
   kindButtons.forEach(([k, b]) => { b.hidden = k === 'custom' && !hasPacks; b.setAttribute('aria-pressed', String(k === kind)); });
-  const shown = P().filter((p) => p.kind !== 'meme' && (kind === 'all' || p.kind === kind || (kind !== 'signature' && p.feel === kind)));
+  // Same categories as Settings → Switches.
+  const shown = P().filter((p) => p.kind !== 'meme' && (kind === 'all' || p.kind === kind));
   const key = kind + shown.map((p) => p.id).join();
   if (key !== listKey) {
     listKey = key;

@@ -40,7 +40,9 @@ impl View {
 }
 
 /// Size of the notch overlay window; the visible shape is drawn inside it.
-pub const NOTCH_WIN: (f64, f64) = (680.0, 270.0);
+/// The overlay window is exactly the expanded panel, so it never covers
+/// anything beyond what it draws.
+pub const NOTCH_WIN: (f64, f64) = (600.0, 252.0);
 pub const PANEL_SIZE: (f64, f64) = (360.0, 580.0);
 pub const KEYBOARD_SIZE: (f64, f64) = (300.0, 112.0);
 
