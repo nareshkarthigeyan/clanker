@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clanker Settings</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  body { background: var(--bg); display: grid; grid-template-columns: 190px 1fr; overflow: hidden; }
+  aside { background: var(--bg-2); padding: 44px 16px 16px; display: flex; flex-direction: column; }
+  .dragbar { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 5; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; padding: 0 6px 20px; }
+  .brand .appicon { width: 28px; height: 28px; border-radius: 8px; }
+  nav { position: relative; }
+  nav .hl { position: absolute; left: 0; right: 0; top: 0; height: 38px; border-radius: 10px; background: var(--lilac-2); z-index: 0;
+    transition: transform .42s var(--ease); }
+  nav button { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; color: var(--lilac-2); margin-bottom: 2px; }
+  nav button svg { width: 18px; height: 18px; color: var(--lilac); }
+  nav button { transition: color .3s var(--ease); }
+  nav button:not([aria-current="true"]):hover { background: rgba(255,255,255,.04); }
+  nav button[aria-current="true"] { color: var(--ink); }
+  nav button[aria-current="true"] svg { color: var(--ink); }
+  .version { margin-top: auto; color: var(--muted); font-size: 12px; padding: 0 8px; }
+
+  main { overflow-y: auto; padding: 44px 28px 40px; }
+  h1 { font-size: 26px; margin: 0 0 18px; font-weight: 800; }
+  .card { background: var(--card); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; font-weight: 800; }
+  .line { display: flex; align-items: center; gap: 16px; padding: 8px 0; }
+  .line .label { flex: 1; }
+  .line .title { font-weight: 700; font-size: 14px; }
+  .line .sub { color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.35; }
+  .note { color: var(--lilac); font-size: 12.5px; line-height: 1.45; font-weight: 500; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .sliders .line .title { width: 90px; flex: none; }
+  .sliders input { flex: 1; }
+  .sliders .val { width: 30px; text-align: right; font-weight: 700; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+  .sw { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 14px; min-width: 0; position: relative; }
+  .sw .swatch { width: 30px; height: 30px; border-radius: 8px; }
+  .sw .name { font-weight: 700; font-size: 14px; }
+  .sw .blurb { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sw .text { min-width: 0; flex: 1; }
+  .sw .tick { visibility: hidden; color: var(--ink); } .sw .tick svg { width: 18px; height: 18px; }
+  .sw[aria-selected="true"] { background: var(--lime); color: var(--ink); }
+  .sw[aria-selected="true"] .blurb { color: #5a2604; }
+  .sw[aria-selected="true"] .tick { visibility: visible; }
+  .sw .remove { color: var(--lilac); } .sw .remove svg { width: 18px; height: 18px; }
+  pre.files { background: var(--bg); border-radius: 12px; padding: 12px 14px; color: var(--lilac-2); font: 12px ui-monospace, Menlo, monospace; margin: 10px 0; -webkit-user-select: text; }
+  .tiles3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px; }
+  .tiles3 .card { margin: 0; }
+  .big { font-size: 30px; font-weight: 800; }
+  .chart { display: flex; align-items: flex-end; gap: 8px; height: 190px; }
+  .chart .bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+  .chart .bar i { display: block; width: 100%; border-radius: 8px; background: #8a6a55; min-height: 6px; }
+  .chart .bar.today i { background: var(--lime); }
+  .chart .bar span { color: var(--muted); font-weight: 700; font-size: 11px; }
+  .lic { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+  .lic svg { width: 40px; height: 40px; color: var(--lime); }
+  input.text { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; width: 100%; font: 13px ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text; }
+  input[type=time] { background: var(--card-2); border: 0; border-radius: 8px; padding: 5px 8px; }
+  .kbd { color: var(--lime); font-weight: 800; font-size: 15px; letter-spacing: 1px; }
+  .rule { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
+  .rule .title { flex: 1; font-weight: 700; font-size: 14px; }
+  .rule select { width: 170px; }
+  .rule .x { color: var(--lilac); } .rule .x svg { width: 20px; height: 20px; }
+  .kb { background: var(--bg); border-radius: 14px; padding: 8px; margin-top: 12px; display: flex; flex-direction: column; gap: 3px; max-width: 420px; }
+  .kb-row { display: flex; gap: 3px; }
+  .kb-key { height: 16px; border-radius: 4px; background: #4a3427; transition: background .08s; }
+  .kb-key.kb-mod, .kb-key.kb-wide { background: #33251c; }
+  .kb-key.on { background: var(--lime); }
+  .line .seg button { padding: 5px 12px; }
+  .dimmable { transition: opacity .3s var(--ease); }
+  .dimmable.dim { opacity: .38; pointer-events: none; }
+  .chart .bar i { animation: grow .7s var(--ease) backwards; transform-origin: bottom; }
+  @keyframes grow { from { transform: scaleY(0); } }
+
+  /* Memes page */
+  .mgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .meme { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; border-radius: 14px; background: var(--card); text-align: left; min-width: 0; }
+  .meme:hover { background: var(--card-2); }
+  .meme .dot { width: 22px; height: 22px; border-radius: 7px; background: var(--c); box-shadow: inset 0 -2px 0 rgba(0,0,0,.25); }
+  .meme .nm { font-weight: 800; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .meme .bl { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; margin-top: -6px; }
+  .meme[aria-selected="true"] { background: var(--lime); color: var(--ink); box-shadow: 0 6px 18px rgba(255,122,26,.3); }
+  .meme[aria-selected="true"] .bl { color: #5a2604; }
+  .meme.roulette { grid-column: 1 / -1; flex-direction: row; align-items: center; }
+  .gamble-head { display: flex; align-items: center; gap: 12px; }
+  .gamble-head .dice { font-size: 26px; transition: transform .6s var(--spring); }
+  .gamble-head.on .dice { transform: rotate(-20deg) scale(1.12); }
+  .gamble-head .line { flex: 1; padding: 0; }
+  .pct { font-weight: 800; color: var(--lime); min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; font-size: 15px; }
+  .odds { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+  /* Notch preview */
+  .preview { position: relative; height: 112px; border-radius: 14px; overflow: hidden; margin-bottom: 8px;
+    background: radial-gradient(120% 140% at 20% 0%, #ff9a4a 0%, #c74a12 45%, #3a1a0c 100%); }
+  .preview .bar { position: absolute; top: 0; left: 0; right: 0; height: 22px; background: rgba(20,12,8,.35); backdrop-filter: blur(6px); }
+  .preview .bar i { position: absolute; top: 7px; width: 28px; height: 7px; border-radius: 3px; background: rgba(255,255,255,.45); }
+  .pn { position: absolute; top: 0; left: 50%; transform: translateX(-50%); height: 22px; width: 92px; background: #000; border-radius: 0 0 9px 9px;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 9px; overflow: hidden;
+    transition: width .55s var(--ease), height .55s var(--ease), border-radius .55s var(--ease), opacity .4s var(--ease); }
+  .pn.island { top: 26px; border-radius: 11px; }
+  .pn.island:not(.wide) { opacity: 0; }
+  .pn.wide { width: 172px; }
+  .pn .pd { width: 8px; height: 8px; border-radius: 50%; background: var(--c, #f4e3c3); opacity: 0; transition: opacity .3s var(--ease) .12s; }
+  .pn .pr { color: #fff; font-weight: 800; font-size: 10px; opacity: 0; transition: opacity .3s var(--ease) .12s; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 2px; }
+  .pn.wide .pd, .pn.wide .pr { opacity: 1; }
+  .pr .mb { width: 2.5px; border-radius: 2px; background: var(--lime); transition: height .12s; }
+  .preview .cap { position: absolute; bottom: 10px; left: 12px; right: 12px; color: rgba(255,255,255,.9); font-size: 11.5px; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .kbcap { color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+  .warn { background: #3a2a1d; color: #ffd9a8; border-radius: 14px; padding: 12px 16px; margin-bottom: 16px; display: flex; gap: 12px; align-items: center; }
+  .warn .grow { flex: 1; }
+</style>
+</head>
+<body>
+<div class="dragbar" data-drag></div>
+<aside data-drag>
+  <div class="brand"><div class="appicon"></div>Clanker</div>
+  <nav id="nav"></nav>
+  <div class="version" id="version"></div>
+</aside>
+<main id="main"></main>
+<script src="common.js"></script>
+<script>
+const S = () => clanker.state.settings;
+const line = (title, sub, control) => h('div', { class: 'line' },
+  h('div', { class: 'label' }, h('div', { class: 'title' }, title), sub ? h('div', { class: 'sub' }, sub) : null), control);
+const tog = (key, title, sub) => line(title, sub, toggle(() => S()[key], (v) => set({ [key]: v }), title));
+const select = (key, options) => {
+  const el = h('select', { class: 'pick', onchange: (e) => set({ [key]: e.target.value }) },
+    ...options.map(([v, l]) => h('option', { value: v }, l)));
+  clanker.on(() => { el.value = S()[key]; });
+  return el;
+};
+const slider = (key, title) => {
+  const val = h('span', { class: 'val' });
+  const input = h('input', { type: 'range', min: 0, max: 100, oninput: (e) => set({ [key]: e.target.value / 100 }) });
+  clanker.on(() => { input.value = Math.round(S()[key] * 100); val.textContent = input.value; });
+  return h('div', { class: 'line' }, h('div', { class: 'title' }, title), input, val);
+};
+
+// Gamble mode: keys are silent except for a random share of presses.
+function gambleCard() {
+  const pct = h('span', { class: 'pct' });
+  const odds = h('div', { class: 'odds' });
+  const input = h('input', { type: 'range', min: 0.5, max: 25, step: 0.5, style: { flex: 1 }, 'aria-label': 'Chance',
+    oninput: (e) => set({ gamble_chance: Math.round(e.target.value * 10) / 1000 }) });
+  const head = h('div', { class: 'gamble-head' }, h('span', { class: 'dice' }, '🎲'),
+    tog('gamble', 'Gamble mode', 'Keys stay silent. Every press is a roll of the dice.'));
+  const body = h('div', { class: 'collapse' }, h('div', {},
+    h('div', { class: 'line', style: { paddingTop: '14px' } }, h('div', { class: 'title', style: { width: '64px' } }, 'Chance'), input, pct), odds));
+  clanker.on(() => {
+    const v = Math.round(S().gamble_chance * 1000) / 10;
+    input.value = v; pct.textContent = `${v}%`;
+    odds.textContent = `About 1 in ${Math.round(100 / v)} key presses makes a sound.`;
+    head.classList.toggle('on', !!S().gamble);
+    body.classList.toggle('closed', !S().gamble);
+  });
+  return h('div', { class: 'card' }, head, body);
+}
+
+function memeCard(m) {
+  const roulette = m.id === 'meme:roulette';
+  return previewable(h('button', { class: 'meme' + (roulette ? ' roulette' : ''), 'data-id': m.id, onclick: () => set({ profile: m.id }) },
+    h('span', { class: 'dot', style: { '--c': m.color } }),
+    h('span', { class: 'nm' }, m.name), roulette ? h('span', { class: 'bl', style: { margin: '0 0 0 auto' } }, m.blurb) : h('span', { class: 'bl' }, m.blurb)), m.id);
+}
+
+// A small live mock of the notch, following the chosen settings.
+function notchPreview() {
+  const geo = clanker.state.geo;
+  const dot = h('span', { class: 'pd' });
+  const right = h('span', { class: 'pr' });
+  const pn = h('div', { class: 'pn' + (geo.has_notch ? '' : ' island') }, dot, right);
+  const cap = h('div', { class: 'cap' });
+  const bar = h('div', { class: 'bar' }, h('i', { style: { left: '12px' } }), h('i', { style: { left: '48px', width: '20px' } }), h('i', { style: { right: '14px', width: '36px' } }));
+  const el = h('div', { class: 'preview' }, bar, pn, cap);
+  const bars = Array.from({ length: 5 }, () => h('i', { class: 'mb' }));
+  let t = 0;
+  const timer = setInterval(() => {
+    if (!el.isConnected) return clearInterval(timer);
+    t++;
+    const s = S(), typing = t % 40 < 26;
+    const wide = s.notch === 'always' || (s.notch === 'typing' && typing);
+    pn.classList.toggle('wide', wide);
+    const p = clanker.state.profiles.find((x) => x.id === s.profile);
+    pn.style.setProperty('--c', p ? p.color : '#f4e3c3');
+    if (s.notch_style === 'meter') {
+      if (right.firstChild !== bars[0]) right.replaceChildren(...bars);
+      bars.forEach((b, i) => { b.style.height = `${3 + (typing ? Math.random() * 9 : 0) * (1 - Math.abs(i - 2) / 4)}px`; });
+    } else {
+      right.textContent = s.notch_wpm ? `${typing ? 70 + (t % 9) * 2 : 0} wpm` : '';
+    }
+    cap.textContent = s.notch === 'off' ? 'Off: the notch stays as it is.'
+      : s.notch === 'always' ? 'Always on: it stays open while Clanker plays.'
+      : typing ? 'While typing: it opens as you type…' : '…and settles back when you stop.';
+  }, 120);
+  return el;
+}
+
+function switchCard(p) {
+  const el = previewable(h('div', { class: 'sw', 'data-id': p.id, onclick: () => set({ profile: p.id }) },
+    swatch(p.color), h('div', { class: 'text' }, h('div', { class: 'name' }, p.name), h('div', { class: 'blurb' }, p.blurb)),
+    h('span', { class: 'tick' }, icon('check')),
+    p.kind === 'custom' ? h('button', { class: 'remove', title: 'Remove', onclick: (e) => { e.stopPropagation(); send('removePack', { id: p.id }); } }, icon('x')) : null), p.id);
+  return el;
+}
+
+const PAGES = {
+  memes: ['Memes', 'meme', () => {
+    const memes = clanker.state.profiles.filter((p) => p.kind === 'meme');
+    return [
+      gambleCard(),
+      h('p', { class: 'note' }, 'Pick a meme and every key press plays it. Press and hold one to hear it.'),
+      h('div', { class: 'mgrid' }, memes.map(memeCard)),
+    ];
+  }],
+  sound: ['Sound', 'sound', () => [
+    h('div', { class: 'row2' },
+      tonePad({ cols: 9, rows: 7 }),
+      h('div', { class: 'card sliders', style: { margin: 0 } },
+        h('p', { class: 'note', style: { marginTop: 0 } }, 'Drag toward thock for a deeper board, clack for a sharper one. Double-click to reset.'),
+        slider('volume', 'Volume'), slider('humanise', 'Humanise'))),
+    h('div', { style: { height: '16px' } }),
+    h('div', { class: 'card' },
+      tog('spatial', 'Spatial audio', 'Left keys from the left speaker, right from the right.'),
+      tog('key_up', 'Key release sounds', 'A separate sound when a key comes back up.'),
+      tog('rhythm', 'Follow my rhythm', 'Fast bursts land harder, slow typing plays softer.'),
+      tog('repeat', 'Sound while a key repeats', 'Off by default, so holding Delete stays quiet.')),
+    h('div', { class: 'card' },
+      tog('keys', 'Key sounds', 'Every key on the keyboard.'),
+      tog('mouse', 'Mouse clicks', 'Left, right and middle, down and up.')),
+    h('div', { class: 'card' }, h('h2', {}, 'Ambience'),
+      h('p', { class: 'note', style: { marginTop: 0 } }, 'Four seamless loops with their own volume.'),
+      seg([[null, 'None'], ['rain', 'Rain'], ['ocean', 'Ocean'], ['fireplace', 'Fireplace'], ['brown', 'Brown noise']], () => S().ambience, (v) => set({ ambience: v })),
+      h('div', { class: 'sliders' }, slider('ambience_volume', 'Volume'))),
+  ]],
+  switches: ['Switches', 'grid', () => {
+    const groups = [['signature', 'Signature'], ['linear', 'Linear'], ['tactile', 'Tactile'], ['clicky', 'Clicky'], ['playful', 'Playful'], ['custom', 'Your sounds']];
+    const ps = clanker.state.profiles;
+    return [
+      h('p', { class: 'note' }, 'Press and hold a switch to hear the press, then let go for the release.'),
+      ...groups.filter(([k]) => k !== 'custom' || ps.some((p) => p.kind === 'custom')).map(([k, title]) =>
+        h('div', { class: 'card' }, h('h2', {}, title), h('div', { class: 'grid' }, ps.filter((p) => p.kind === k).map(switchCard)))),
+      h('div', { class: 'card' }, h('h2', {}, 'Your own sounds'),
+        h('p', { class: 'note', style: { margin: 0 } }, 'Put audio files in a folder and import it. WAV, AIFF, MP3, M4A, FLAC and CAF all work. Only down is required. Add as many numbered files as you like; Clanker varies between them.'),
+        h('pre', { class: 'files' }, 'My board/\n  down1.wav  down2.wav     letters, press\n  up1.wav                  letters, release\n  space1.wav spaceup1.wav  space bar\n  mod1.wav   modup1.wav    return, shift and other big keys'),
+        h('button', { class: 'btn', onclick: () => send('importPack') }, 'Import a folder…')),
+    ];
+  }],
+  haptics: ['Haptics', 'hand', () => [
+    h('div', { class: 'card' },
+      tog('haptic_clicks', 'Mouse and trackpad clicks', 'Adds a tap to every click, including tap-to-click.'),
+      tog('haptic_scroll', 'Scrolling', 'Small steps under your fingers as you scroll.'),
+      tog('haptic_typing', 'Typing', 'A tap for each key, felt with a palm or thumb on the trackpad.')),
+    h('div', { class: 'card' }, h('h2', {}, 'Strength'),
+      seg([['light', 'Light'], ['medium', 'Medium'], ['strong', 'Strong']], () => S().haptic_strength, (v) => set({ haptic_strength: v })),
+      h('div', { style: { marginTop: '14px' } }, h('button', { class: 'btn', onclick: () => send('haptic') }, 'Try it'))),
+    h('p', { class: 'note' }, 'Rest a finger on the trackpad to feel it. The taps come from a Force Touch trackpad, because macOS cannot make a separate mouse vibrate.'),
+  ]],
+  notch: ['Notch & keys', 'keys', () => {
+    const kb = miniKeyboard();
+    clanker.key = (code, down) => kb.light(code, down);
+    const island = !clanker.state.geo.has_notch;
+    const notchOpts = h('div', { class: 'dimmable' },
+      line('Style', 'Minimal shows words per minute. Level meter dances with the sound.',
+        seg([['minimal', 'Minimal'], ['meter', 'Level meter']], () => S().notch_style, (v) => set({ notch_style: v }))),
+      line('Open controls', 'Point at the notch, or click it, for quick controls.',
+        seg([['point', 'Point'], ['click', 'Click'], ['never', 'Never']], () => S().notch_open, (v) => set({ notch_open: v }))),
+      h('div', { class: 'dimmable', 'data-wpm': '' }, tog('notch_wpm', 'Show words per minute')),
+      tog('notch_fullscreen', 'Show in full-screen apps'),
+      tog('notch_shortcuts', 'Show shortcuts I press', 'Only ⌘ and ⌃ combinations, never your typing. Handy when sharing your screen.'));
+    const kbOpts = h('div', { class: 'dimmable' },
+      line('Position', null, seg([['cursor', 'Follow cursor'], ['corner', 'Corner']], () => S().mini_position, (v) => set({ mini_position: v }))),
+      kb, h('div', { class: 'kbcap' }, 'Type anywhere to try it.'));
+    clanker.on(() => {
+      notchOpts.classList.toggle('dim', S().notch === 'off');
+      notchOpts.querySelector('[data-wpm]').classList.toggle('dim', S().notch_style === 'meter');
+      kbOpts.classList.toggle('dim', !S().mini_keyboard);
+    });
+    return [
+      h('div', { class: 'card' }, h('h2', {}, island ? 'Live island' : 'Live notch'),
+        notchPreview(),
+        line('Show it', null, seg([['always', 'Always'], ['typing', 'While typing'], ['off', 'Off']], () => S().notch, (v) => set({ notch: v }))),
+        notchOpts),
+      h('div', { class: 'card' },
+        tog('mini_keyboard', 'Reactive keyboard', 'A tiny keyboard that lights up as you type.'),
+        kbOpts),
+    ];
+  }],
+  rules: ['Rules', 'moon', () => {
+    const ps = clanker.state.profiles;
+    const rules = S().app_rules;
+    const setRules = (r) => set({ app_rules: r });
+    const quiet = h('div', { class: 'line' }, h('div', { class: 'label' }, h('div', { class: 'title' }, 'From'),),
+      h('input', { type: 'time', value: S().quiet_start, onchange: (e) => set({ quiet_start: e.target.value }) }),
+      h('span', {}, 'to'),
+      h('input', { type: 'time', value: S().quiet_end, onchange: (e) => set({ quiet_end: e.target.value }) }));
+    return [
+      h('div', { class: 'card' }, h('h2', {}, 'When I’m in a call'),
+        seg([['play', 'Keep playing'], ['soft', 'Play softly'], ['mute', 'Mute']], () => S().call_mode, (v) => set({ call_mode: v })),
+        h('p', { class: 'note' }, 'A call means another app is using your microphone.' + (clanker.state.env.inCall ? ' You’re in one now.' : ''))),
+      h('div', { class: 'card' },
+        tog('headphones_only', 'Only with headphones', 'Stays silent on speakers, so the room never hears it.'),
+        tog('quiet_hours', 'Quiet hours', 'Silences everything between two times.'),
+        S().quiet_hours ? quiet : null),
+      h('div', { class: 'card' }, h('h2', {}, 'Per-app rules'),
+        ...rules.map((r, i) => h('div', { class: 'rule' }, h('div', { class: 'title' }, r.name),
+          (() => {
+            const sel = h('select', { class: 'pick', onchange: (e) => setRules(rules.map((x, j) => j === i ? { ...x, action: e.target.value } : x)) },
+              h('option', { value: 'mute' }, 'Muted'), ...ps.map((p) => h('option', { value: p.id }, p.name)));
+            sel.value = r.action;
+            return sel;
+          })(),
+          h('button', { class: 'x', title: 'Remove', onclick: () => setRules(rules.filter((_, j) => j !== i)) }, icon('x')))),
+        h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: () => send('chooseApp') }, 'Choose app…')),
+    ];
+  }],
+  general: ['General', 'gear', () => [
+    clanker.state.permission ? null : h('div', { class: 'warn' }, h('div', { class: 'grow' }, 'Clanker can’t hear the keys yet. Turn it on under Privacy & Security, Input Monitoring.'),
+      h('button', { class: 'btn', onclick: () => send('inputMonitoring') }, 'Open Input Monitoring')),
+    h('div', { class: 'card' }, h('h2', {}, 'Dock and menu bar'),
+      tog('show_in_dock', 'Show Clanker in the Dock', 'Open it like any other app. Turn off to keep it only in the menu bar.'),
+      tog('show_in_menu_bar', 'Show Clanker in the menu bar', 'When hidden, open Clanker again from Applications or the notch.'),
+      tog('hide_mac_menu_bar', 'Hide the Mac menu bar', 'It slides away and returns when you point at the top of the screen. Affects every app.')),
+    h('div', { class: 'card' },
+      tog('open_at_login', 'Open at login'),
+      tog('surprise_daily', 'Surprise me daily', 'Picks a different switch each day.'),
+      tog('rest_reminder', 'Remind me to rest my hands', 'A quiet note in the notch after 50 minutes of typing.')),
+    h('div', { class: 'card' },
+      line('Pause or resume anywhere', null, h('span', { class: 'kbd' }, '⌃⌥⌘K')),
+      tog('more_shortcuts', 'More shortcuts', '⌃⌥⌘ with ← → changes the switch, with ↑ ↓ changes the volume.')),
+  ]],
+  stats: ['Stats', 'bars', () => {
+    const st = clanker.state.stats;
+    const max = Math.max(1, ...st.days.map((d) => d[1]));
+    return [
+      h('div', { class: 'tiles3' },
+        h('div', { class: 'card' }, h('div', { class: 'big' }, fmt(st.today)), h('div', { class: 'note' }, 'keys today')),
+        h('div', { class: 'card' }, h('div', { class: 'big' }, fmt(st.week)), h('div', { class: 'note' }, 'last 7 days')),
+        h('div', { class: 'card' }, h('div', { class: 'big' }, fmt(st.best_wpm)), h('div', { class: 'note' }, 'best wpm'))),
+      h('div', { class: 'card' }, h('div', { class: 'chart' }, st.days.map(([label, n], i) =>
+        h('div', { class: 'bar' + (i === st.days.length - 1 ? ' today' : ''), title: fmt(n) },
+          h('i', { style: { height: `${Math.round(n / max * 85)}%` } }), h('span', {}, label))))),
+      h('p', { class: 'note' }, 'Clanker counts key presses, never what you typed. These totals stay on this Mac.'),
+    ];
+  }]
+};
+
+let page = 'memes';
+const nav = $('#nav');
+const hl = h('span', { class: 'hl' });
+nav.append(hl);
+for (const [id, [title, ic]] of Object.entries(PAGES)) {
+  const b = h('button', { 'data-page': id, onclick: () => go(id) });
+  b.innerHTML = ICONS[ic]; b.append(title);
+  nav.append(b);
+}
+function go(id) { if (PAGES[id]) { page = id; animate = true; build(); $('#main').scrollTop = 0; } }
+clanker.go = go;
+
+// Rebuild the page when the data it lists changes; controls update in place.
+let built = '';
+let animate = true;
+function build() {
+  const st = clanker.state; if (!st) return;
+  clanker.subs = clanker.subs.slice(0, baseSubs);
+  clanker.key = () => {};
+  const [title, , make] = PAGES[page];
+  $('#main').replaceChildren(h('h1', {}, title), ...make().filter(Boolean));
+  for (const b of nav.querySelectorAll('button')) {
+    const on = b.dataset.page === page;
+    b.setAttribute('aria-current', String(on));
+    if (on) hl.style.transform = `translateY(${b.offsetTop}px)`;
+  }
+  built = signature(st);
+  clanker.emit();
+  if (animate) [...$('#main').children].forEach((el, i) => rise(el, i * 35));
+  animate = false;
+}
+const signature = (st) => JSON.stringify([page, st.geo.has_notch, st.profiles.length, st.settings.app_rules, st.settings.quiet_hours, st.permission, page === 'stats' ? st.stats : 0, st.env.inCall, st.settings.quiet_start, st.settings.quiet_end]);
+const baseSubs = clanker.subs.length + 1;
+clanker.on((st) => {
+  $('#version').textContent = `Version ${st.version}`;
+  if (signature(st) !== built) build();
+  for (const el of document.querySelectorAll('.sw, .meme')) el.setAttribute('aria-selected', String(el.dataset.id === st.settings.profile));
+});
+</script>
+</body>
+</html>

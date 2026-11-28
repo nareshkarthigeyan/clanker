@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome to Clanker</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  body { background: var(--bg); display: flex; flex-direction: column; align-items: center; text-align: center; padding: 40px 36px 24px; }
+  .appicon { width: 84px; height: 84px; border-radius: 22px; }
+  h1 { font-size: 24px; font-weight: 800; margin: 20px 0 10px; }
+  p { color: var(--lilac); line-height: 1.45; font-size: 13.5px; font-weight: 500; margin: 0; }
+  .kb { width: 100%; max-width: 350px; margin: 22px 0; border: 1px solid #4a3529; border-radius: 18px; padding: 10px; display: flex; flex-direction: column; gap: 5px; }
+  .kb-row { display: flex; gap: 5px; }
+  .kb-key { height: 18px; border-radius: 5px; background: #4a3427; transition: background .12s; }
+  .kb-key.kb-mod, .kb-key.kb-wide { background: #33251c; }
+  .kb-key.on, .kb-key.demo { background: #f4e3c3; }
+  .btn-lime { font-size: 15px; }
+  .small { font-size: 12px; margin-top: 14px; }
+  .again { margin-top: 10px; }
+  .done h1 { color: var(--lime); }
+</style>
+</head>
+<body data-drag>
+<div class="appicon"></div>
+<h1 id="title">Let Clanker hear the keys</h1>
+<p>macOS asks before any app can react to the keyboard. Clanker uses it to know that a key moved and where it sits, so it can play a sound. It never records, stores or sends what you type.</p>
+<script src="common.js"></script>
+<script>
+const kb = miniKeyboard();
+document.body.append(kb);
+const open = h('button', { class: 'btn-lime', onclick: () => { send('inputMonitoring'); again.hidden = false; } }, 'Open Input Monitoring');
+const note = h('p', { class: 'small' }, 'Turn on Clanker in the list. If it is already on, switch it off and on again. Clanker restarts by itself once it can hear the keys.');
+const again = h('button', { class: 'btn again', hidden: true, onclick: () => send('relaunch') }, 'Quit and reopen');
+document.body.append(open, note, again);
+
+// A little idle animation until real keys arrive.
+const demo = ['KeyE', 'KeyA', 'KeyK', 'KeyS', 'Space', 'KeyL', 'KeyO'];
+let i = 0, real = false;
+setInterval(() => {
+  if (real) return;
+  document.querySelectorAll('.demo').forEach((k) => k.classList.remove('demo'));
+  kb.light(demo[i % demo.length], false);
+  const code = demo[i++ % demo.length];
+  const row = [...document.querySelectorAll('.kb-key')];
+  const idx = KB_ROWS.flat().findIndex((k) => k[0] === code);
+  if (row[idx]) row[idx].classList.add('demo');
+}, 600);
+clanker.key = (code, down) => { real = true; document.querySelectorAll('.demo').forEach((k) => k.classList.remove('demo')); kb.light(code, down); };
+clanker.on((st) => {
+  if (st.permission) {
+    document.body.classList.add('done');
+    $('#title').textContent = 'Clanker can hear the keys';
+    open.hidden = true; again.hidden = true;
+    note.textContent = 'You’re all set. Press any key. Find Clanker in your menu bar.';
+  }
+});
+</script>
+</body>
+</html>

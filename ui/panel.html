@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clanker</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  html, body { background: transparent; overflow: hidden; }
+  .panel {
+    position: absolute; inset: 0; background: var(--bg); border-radius: 16px;
+    border: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; overflow: hidden;
+    transform-origin: 50% 0;
+  }
+  .panel.appear { animation: appear .32s var(--ease); }
+  header { display: flex; align-items: center; gap: 12px; padding: 16px 16px 10px; }
+  header .appicon { width: 32px; height: 32px; }
+  header .name { font-size: 17px; font-weight: 800; }
+  header .status { color: var(--lilac); font-weight: 600; font-size: 12px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+  header .toggle { margin-left: auto; }
+
+  .quick { display: grid; grid-template-columns: 1fr 40px 40px 40px; gap: 8px; padding: 0 16px 12px; }
+  .quick .vol { height: 36px; border-radius: 12px; }
+  .quick .vol .fill { border-radius: 12px; min-width: 36px; }
+  .qb { height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--lime); color: var(--ink); position: relative; }
+  .qb[aria-pressed="false"] { background: var(--card-2); color: var(--muted); }
+  .qb svg { width: 18px; height: 18px; }
+  .qb select { position: absolute; inset: 0; opacity: 0; }
+
+  .tabs { padding: 0 16px 10px; }
+  .tabs .seg { display: flex; width: 100%; border-radius: 11px; }
+  .tabs .seg button { flex: 1; padding: 7px 0; font-weight: 800; font-size: 13px; color: var(--muted); }
+  .tabs .seg button[aria-pressed="true"] { color: var(--text); }
+  .tabs .seg .thumb { background: var(--lime); border-radius: 9px; }
+  .tabs .seg button[aria-pressed="true"] { color: var(--ink); }
+
+  .views { flex: 1; position: relative; overflow: hidden; }
+  .view { position: absolute; inset: 0; overflow-y: auto; padding: 0 12px 10px; transition: transform .42s var(--ease), opacity .3s var(--ease); }
+  .view.left { transform: translateX(-24px); opacity: 0; pointer-events: none; }
+  .view.right { transform: translateX(24px); opacity: 0; pointer-events: none; }
+
+  /* Gamble */
+  .gamble { background: var(--card); border-radius: 14px; padding: 10px 12px; margin: 0 4px 10px; }
+  .gamble .top { display: flex; align-items: center; gap: 10px; }
+  .gamble .dice { font-size: 18px; transition: transform .5s var(--spring); }
+  .gamble.on .dice { transform: rotate(-18deg) scale(1.1); }
+  .gamble .title { font-weight: 800; font-size: 13.5px; }
+  .gamble .sub { color: var(--muted); font-size: 11px; }
+  .gamble .toggle { margin-left: auto; }
+  .gamble .slide { display: flex; align-items: center; gap: 10px; padding-top: 8px; }
+  .gamble input { flex: 1; }
+  .gamble .pct { font-weight: 800; min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--lime); }
+
+  /* Meme grid */
+  .memes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 0 4px; }
+  .meme { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 9px 9px 8px; border-radius: 12px; background: var(--card); text-align: left; min-width: 0; }
+  .meme .dot { width: 18px; height: 18px; border-radius: 6px; background: var(--c); box-shadow: inset 0 -2px 0 rgba(0,0,0,.25); }
+  .meme .nm { font-weight: 800; font-size: 12px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .meme:hover { background: var(--card-2); }
+  .meme[aria-selected="true"] { background: var(--lime); color: var(--ink); box-shadow: 0 4px 14px rgba(255,122,26,.35); }
+  .meme.roulette { grid-column: 1 / -1; flex-direction: row; align-items: center; }
+  .meme.roulette .nm { font-size: 13px; }
+  .meme.roulette .hint { margin-left: auto; font-size: 11px; font-weight: 700; opacity: .7; }
+
+  /* Switches */
+  .controls { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 0 4px 8px; }
+  .controls .pad { height: 104px; }
+  .kinds { display: flex; gap: 2px; padding: 2px 0 6px; overflow-x: auto; }
+  .kinds button { color: var(--lilac); font-weight: 700; padding: 5px 9px; border-radius: 999px; white-space: nowrap; font-size: 12px; }
+  .kinds button[aria-pressed="true"] { background: var(--lilac-2); color: var(--ink); }
+  .row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 12px; }
+  .row .swatch { width: 30px; height: 30px; border-radius: 8px; }
+  .row .name { font-weight: 700; font-size: 14px; }
+  .row .blurb { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .text { min-width: 0; flex: 1; }
+  .row .tick { color: var(--ink); } .row .tick svg { width: 18px; height: 18px; }
+  .row[aria-selected="true"] { background: var(--lime); color: var(--ink); }
+  .row[aria-selected="true"] .blurb { color: #5a2604; }
+  .row:not([aria-selected="true"]):hover { background: rgba(255,255,255,.04); }
+
+  footer { display: flex; align-items: center; gap: 12px; padding: 9px 16px 11px; color: var(--muted); font-weight: 600; font-size: 12px; border-top: 1px solid rgba(255,255,255,.05); }
+  footer .grow { flex: 1; }
+  footer button { display: inline-flex; align-items: center; gap: 6px; color: var(--lilac-2); font-weight: 700; font-size: 13px; }
+  footer button svg { width: 16px; height: 16px; }
+  footer .update { background: var(--lime); color: var(--ink); padding: 3px 10px; border-radius: 999px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="panel" id="panel">
+  <header>
+    <div class="appicon"></div>
+    <div><div class="name">Clanker</div><div class="status" id="status"></div></div>
+  </header>
+  <section class="quick" id="quick"></section>
+  <div class="tabs" id="tabs"></div>
+  <div class="views">
+    <div class="view" id="memesView"></div>
+    <div class="view right" id="switchesView"></div>
+  </div>
+  <footer>
+    <span id="today"></span><span class="grow"></span>
+    <button class="update" id="update" hidden>Update</button>
+    <button id="settings"></button>
+    <button id="quit" aria-label="Quit Clanker" title="Quit Clanker"></button>
+  </footer>
+</div>
+<script src="common.js"></script>
+<script>
+const S = () => clanker.state.settings;
+const P = () => clanker.state.profiles;
+
+$('header').append(toggle(() => S().on, (v) => set({ on: v }), 'Sound on'));
+
+// Quick controls: volume, mouse, keys, ambience
+const qb = (ic, title, key) => {
+  const b = h('button', { class: 'qb', title, onclick: () => set({ [key]: !S()[key] }) });
+  b.innerHTML = ICONS[ic];
+  clanker.on(() => b.setAttribute('aria-pressed', String(!!S()[key])));
+  return b;
+};
+const amb = h('div', { class: 'qb', title: 'Ambience' });
+amb.innerHTML = ICONS.cloud;
+const ambSelect = h('select', { 'aria-label': 'Ambience', onchange: (e) => set({ ambience: e.target.value || null }) },
+  h('option', { value: '' }, 'No ambience'), h('option', { value: 'rain' }, 'Rain'), h('option', { value: 'ocean' }, 'Ocean'),
+  h('option', { value: 'fireplace' }, 'Fireplace'), h('option', { value: 'brown' }, 'Brown noise'));
+amb.append(ambSelect);
+clanker.on(() => { amb.setAttribute('aria-pressed', String(!!S().ambience)); ambSelect.value = S().ambience || ''; });
+$('#quick').append(volumeBar(() => S().volume, (v) => set({ volume: v })), qb('mouse', 'Mouse clicks', 'mouse'), qb('keys', 'Key sounds', 'keys'), amb);
+
+// Tabs: Memes first.
+let tab = 'memes';
+const showTab = (t) => {
+  tab = t;
+  $('#memesView').className = 'view' + (t === 'memes' ? '' : ' left');
+  $('#switchesView').className = 'view' + (t === 'switches' ? '' : ' right');
+};
+$('#tabs').append(seg([['memes', 'Memes'], ['switches', 'Switches']], () => tab, (t) => { showTab(t); clanker.emit(); }));
+
+// ---- Memes view
+const gamble = h('div', { class: 'gamble' });
+const pct = h('span', { class: 'pct' });
+const range = h('input', { type: 'range', min: 0.5, max: 25, step: 0.5, 'aria-label': 'Gamble chance',
+  oninput: (e) => set({ gamble_chance: Math.round(e.target.value * 10) / 1000 }) });
+const slide = h('div', { class: 'collapse' }, h('div', {}, h('div', { class: 'slide' }, range, pct)));
+gamble.append(
+  h('div', { class: 'top' }, h('span', { class: 'dice' }, '🎲'),
+    h('div', {}, h('div', { class: 'title' }, 'Gamble mode'), h('div', { class: 'sub' }, 'Keys stay silent, except when they don’t.')),
+    toggle(() => S().gamble, (v) => set({ gamble: v }), 'Gamble mode')),
+  slide);
+clanker.on(() => {
+  const v = Math.round(S().gamble_chance * 1000) / 10;
+  range.value = v; pct.textContent = `${v}%`;
+  gamble.classList.toggle('on', !!S().gamble);
+  slide.classList.toggle('closed', !S().gamble);
+});
+const memeGrid = h('div', { class: 'memes' });
+$('#memesView').append(gamble, memeGrid);
+
+let memeKey = '';
+function renderMemes() {
+  const memes = P().filter((p) => p.kind === 'meme');
+  const key = memes.map((m) => m.id).join();
+  if (key !== memeKey) {
+    memeKey = key;
+    memeGrid.replaceChildren(...memes.map((m) => {
+      const roulette = m.id === 'meme:roulette';
+      const el = h('button', { class: 'meme' + (roulette ? ' roulette' : ''), 'data-id': m.id, title: m.blurb, onclick: () => set({ profile: m.id }) },
+        h('span', { class: 'dot', style: { '--c': m.color } }), h('span', { class: 'nm' }, m.name),
+        roulette ? h('span', { class: 'hint' }, 'every key, a different meme') : null);
+      return previewable(el, m.id);
+    }));
+  }
+  for (const el of memeGrid.children) el.setAttribute('aria-selected', String(el.dataset.id === S().profile));
+}
+
+// ---- Switches view
+const KINDS = [['all', 'All'], ['signature', 'Signature'], ['linear', 'Linear'], ['tactile', 'Tactile'], ['clicky', 'Clicky'], ['playful', 'Playful'], ['custom', 'Yours']];
+let kind = 'all';
+const kinds = h('nav', { class: 'kinds' });
+const kindButtons = KINDS.map(([k, label]) => {
+  const b = h('button', { onclick: () => { kind = k; renderSwitches(); } }, label);
+  kinds.append(b);
+  return [k, b];
+});
+const list = h('div', { class: 'list' });
+$('#switchesView').append(h('div', { class: 'controls' }, tonePad({ cols: 11, rows: 6, knob: 11 })), kinds, list);
+
+let listKey = '';
+function renderSwitches() {
+  const hasPacks = P().some((p) => p.kind === 'custom');
+  kindButtons.forEach(([k, b]) => { b.hidden = k === 'custom' && !hasPacks; b.setAttribute('aria-pressed', String(k === kind)); });
+  const shown = P().filter((p) => p.kind !== 'meme' && (kind === 'all' || p.kind === kind || (kind !== 'signature' && p.feel === kind)));
+  const key = kind + shown.map((p) => p.id).join();
+  if (key !== listKey) {
+    listKey = key;
+    list.replaceChildren(...shown.map((p, i) => {
+      const row = previewable(h('div', { class: 'row', 'data-id': p.id, role: 'option', onclick: () => set({ profile: p.id }) },
+        swatch(p.color), h('div', { class: 'text' }, h('div', { class: 'name' }, p.name), h('div', { class: 'blurb' }, p.blurb)),
+        h('span', { class: 'tick' }, icon('check'))), p.id);
+      if (i < 12) rise(row, i * 18);
+      return row;
+    }));
+  }
+  for (const row of list.children) row.setAttribute('aria-selected', String(row.dataset.id === S().profile));
+}
+
+const sb = $('#settings'); sb.innerHTML = ICONS.gear; sb.append('Settings'); sb.onclick = () => send('settings');
+const quit = $('#quit'); quit.innerHTML = ICONS.power; quit.onclick = () => send('quit');
+$('#update').onclick = () => clanker.state.update && send('open', { url: clanker.state.update.url });
+
+let opened = false;
+clanker.on((st) => {
+  $('#status').textContent = st.status;
+  $('#today').textContent = `${fmt(st.stats.today)} keys today`;
+  $('#update').hidden = !st.update;
+  if (!opened) { opened = true; showTab('memes'); }
+  renderMemes();
+  renderSwitches();
+});
+// Called by Rust each time the panel opens.
+clanker.appear = () => {
+  const p = $('#panel');
+  p.classList.remove('appear'); void p.offsetWidth; p.classList.add('appear');
+};
+addEventListener('keydown', (e) => { if (e.key === 'Escape') send('hidePanel'); });
+</script>
+</body>
+</html>

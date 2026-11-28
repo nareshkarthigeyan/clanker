@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Clanker: dark keycap with an orange "C" monogram that opens like a sound wave -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#ffa24a"/>
+      <stop offset="1" stop-color="#ec5a0c"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="0.3" cy="0.15" r="0.8">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2e211a"/>
+      <stop offset="1" stop-color="#120b07"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d2c22"/>
+      <stop offset="1" stop-color="#241812"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb46b"/>
+      <stop offset="1" stop-color="#ff7a1a"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="32" stdDeviation="28" flood-color="#6b2000" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sheen)"/>
+
+  <g filter="url(#shadow)">
+    <rect x="242" y="262" width="540" height="520" rx="120" fill="url(#base)"/>
+  </g>
+  <rect x="300" y="282" width="424" height="388" rx="88" fill="url(#top)"/>
+  <rect x="302" y="284" width="420" height="384" rx="86" fill="none" stroke="#fff" stroke-opacity="0.1" stroke-width="4"/>
+
+  <!-- C monogram with a click wave in its mouth -->
+  <path d="M598 386 A 126 126 0 1 0 598 566" fill="none" stroke="url(#mark)" stroke-width="58" stroke-linecap="round"/>
+  <path d="M620 446 A 36 36 0 0 1 620 506" fill="none" stroke="#ffb46b" stroke-width="26" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clanker Keyboard</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  html, body { background: transparent; overflow: hidden; }
+  .kb { position: absolute; inset: 4px; background: rgba(23,17,14,.92); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; padding: 7px; display: flex; flex-direction: column; gap: 3px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+  .kb-row { display: flex; gap: 3px; flex: 1; }
+  .kb-key { border-radius: 3.5px; background: #4a3427; transition: background .1s; }
+  .kb-key.kb-mod, .kb-key.kb-wide { background: #33251c; }
+  .kb-key.on { background: var(--lime); transition: none; }
+</style>
+</head>
+<body>
+<script src="common.js"></script>
+<script>
+const kb = miniKeyboard();
+document.body.append(kb);
+clanker.key = (code, down) => kb.light(code, down);
+</script>
+</body>
+</html>
