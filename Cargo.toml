@@ -2,6 +2,8 @@
 name = "clanker"
 version = "1.0.0"
 edition = "2024"
+license = "MIT"
+description = "Mechanical keyboard sounds and meme soundboard for macOS"
 
 [dependencies]
 chrono = { version = "0.4.45", features = ["serde"] }
