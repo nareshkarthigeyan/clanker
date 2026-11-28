@@ -230,6 +230,14 @@ impl Settings {
                 next.ambience_volume = next.ambience_volume.clamp(0.0, 1.0);
                 next.humanise = next.humanise.clamp(0.0, 1.0);
                 next.gamble_chance = next.gamble_chance.clamp(0.005, 0.25);
+                // Never hide Clanker from both the Dock and the menu bar.
+                if !next.show_in_dock && !next.show_in_menu_bar {
+                    if patch.get("show_in_dock") == Some(&serde_json::Value::Bool(false)) {
+                        next.show_in_menu_bar = true;
+                    } else {
+                        next.show_in_dock = true;
+                    }
+                }
                 next.tone_x = next.tone_x.clamp(-1.0, 1.0);
                 next.tone_y = next.tone_y.clamp(-1.0, 1.0);
                 let changed = next != *self;
@@ -251,6 +259,16 @@ mod tests {
         assert!(s.merge(&serde_json::json!({"volume": 3.0, "profile": "walnut", "bogus": 1})));
         assert_eq!(s.volume, 1.0);
         assert_eq!(s.profile, "walnut");
+    }
+
+    #[test]
+    fn dock_and_menu_bar_never_both_hidden() {
+        let mut s = Settings::default();
+        s.merge(&serde_json::json!({ "show_in_menu_bar": false }));
+        s.merge(&serde_json::json!({ "show_in_dock": false }));
+        assert!(!s.show_in_dock && s.show_in_menu_bar, "hiding the Dock brings the menu bar back");
+        s.merge(&serde_json::json!({ "show_in_menu_bar": false }));
+        assert!(s.show_in_dock && !s.show_in_menu_bar, "hiding the menu bar brings the Dock back");
     }
 
     #[test]
